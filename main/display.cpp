@@ -1,5 +1,7 @@
 #include "display.h"
 
+#include <driver/gpio.h>
+
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 
 #include "font5x7.h"
@@ -146,6 +148,27 @@
 #define CLK 2
 #define LAT 47
 #define OE 14
+
+#elif CONFIG_BOARD_NIBLET
+// ESP32-S3, 64x32, 1/16 scan. R1/G1/B1/R2/G2, C, LAT, and OE match the
+// MatrixPortal S3; B2, A, B, D, and CLK do not, and E is unwired.
+#define R1 42
+#define G1 41
+#define BL1 40
+#define R2 38
+#define G2 39
+#define BL2 6
+#define CH_A 7
+#define CH_B 5
+#define CH_C 48
+#define CH_D 4
+#define CH_E -1
+#define LAT 47
+#define OE 14
+#define CLK 21
+// GPIO1 turns on the transistor that pulls the 74AHCT245 output-enable low.
+// A pull-up holds that pin high, so the shifters stay off until this is high.
+#define OUTPUT_GATE 1
 #else  // GEN1 from here down.
 #define R1 2
 #define G1 22
@@ -204,7 +227,28 @@ static inline uint8_t brightness_percent_to_8bit(uint8_t pct) {
   return (uint8_t)(((uint32_t)pct * BRIGHTNESS_8BIT_MAX + 50) / 100);
 }
 
+#if CONFIG_BOARD_NIBLET
+static void niblet_set_output_gate(bool enable) {
+  gpio_config_t cfg = {
+      .pin_bit_mask = 1ULL << OUTPUT_GATE,
+      .mode = GPIO_MODE_OUTPUT,
+      .pull_up_en = GPIO_PULLUP_DISABLE,
+      .pull_down_en = GPIO_PULLDOWN_DISABLE,
+      .intr_type = GPIO_INTR_DISABLE,
+  };
+  gpio_config(&cfg);
+  gpio_set_level((gpio_num_t)OUTPUT_GATE, enable ? 1 : 0);
+  ESP_LOGI(TAG, "HUB75 output gate GPIO%d %s", OUTPUT_GATE,
+           enable ? "on" : "off");
+}
+#endif
+
 int display_initialize(void) {
+#if CONFIG_BOARD_NIBLET
+  // Enable the level shifters before any HUB75 pin is driven.
+  niblet_set_output_gate(true);
+#endif
+
   // Get swap_colors setting
   bool swap_colors = nvs_get_swap_colors();
 
@@ -258,6 +302,9 @@ int display_initialize(void) {
     ESP_LOGE(TAG, "MatrixPanel_I2S_DMA begin() failed");
     delete _matrix;
     _matrix = NULL;
+#if CONFIG_BOARD_NIBLET
+    niblet_set_output_gate(false);
+#endif
     return 1;
   }
 
@@ -319,6 +366,9 @@ void display_shutdown(void) {
   _matrix->stopDMAoutput();
   delete _matrix;
   _matrix = NULL;
+#if CONFIG_BOARD_NIBLET
+  niblet_set_output_gate(false);
+#endif
 }
 
 // For each output channel in R,G,B order, which source channel feeds it.

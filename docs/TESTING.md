@@ -19,7 +19,7 @@ This document describes a repeatable process for exercising major firmware code 
 | **Controlled image server** | Small HTTP server for `image_url` (or portal/NVS URL). Return 200 + WebP, 400/404, huge `Content-Length`, bad body, custom headers. |
 | **WebSocket server** (optional) | For `ws://` / `wss://` URLs; push WebP frames + JSON control messages. |
 | **WiFi you control** | SSID/password you can break on purpose; optional wrong-password AP. |
-| **Phone/laptop** | Join `TRONBYT-CONFIG`, open `http://10.10.0.1`, exercise captive-portal probes. |
+| **Phone/laptop** | Join `TRONBYT-CONFIG`, open `http://10.10.0.1`, exeyrcise captive-portal probes. |
 | **NVS reset ritual** | `idf.py erase-flash` or portal factory flow if available; else flash with known `secrets.json` and document NVS keys (see [README](../README.md) Advanced Settings). |
 
 **Record per run:** board target, firmware git SHA, `secrets.json` / NVS URL mode (HTTP vs WS), AP mode flag, and a one-line expected result.

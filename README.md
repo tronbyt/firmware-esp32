@@ -51,6 +51,9 @@ make tidbyt-gen2
 
 # For Tronbyt S3
 make tronbyt-s3
+
+# For Niblet (ESP32-S3, 64x32)
+make niblet
 ```
 
 To flash the built firmware to your device:
