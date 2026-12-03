@@ -1,13 +1,22 @@
 /**
  * beep.h
  *
- * Touch feedback tone for Tidbyt Gen 2 (I2S amplifier on GPIO 12/13/14)
+ * Speaker tones. Tidbyt Gen 2 uses I2S on GPIO 12/13/14. Niblet uses Philips
+ * I2S on GPIO 10/11/12 and drives amplifier SD_MODE on GPIO 9. The ESP32-S3
+ * panel is driven from LCD_CAM, so I2S0
+ * is free on both chips (on the ESP32, HUB75 owns I2S1).
  */
 
 #ifndef BEEP_H
 #define BEEP_H
 
 #include <stdint.h>
+
+#include "sdkconfig.h"
+
+#if defined(CONFIG_BOARD_TIDBYT_GEN2) || defined(CONFIG_BOARD_NIBLET)
+#define BOARD_HAS_SPEAKER 1
+#endif
 
 #ifdef __cplusplus
 extern "C" {

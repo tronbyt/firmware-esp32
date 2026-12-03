@@ -17,9 +17,7 @@
 #ifdef CONFIG_ENABLE_WIREGUARD
 #include "wg.h"
 #endif
-#if CONFIG_BOARD_TIDBYT_GEN2
 #include "beep.h"
-#endif
 
 #define TAG "AP"
 
@@ -176,7 +174,9 @@ static const char *s_html_touch_beep_end =
     " Beep On Touch (Gen2 only)"
     "</label>"
     "</div>";
+#endif
 
+#ifdef BOARD_HAS_SPEAKER
 static const char *s_html_startup_sound_start =
     "<div class='form-group'>"
     "<label>"
@@ -184,7 +184,7 @@ static const char *s_html_startup_sound_start =
 
 static const char *s_html_startup_sound_end =
     ">"
-    " Play Startup Sound (Gen2 only)"
+    " Play Startup Sound"
     "</label>"
     "</div>";
 
@@ -594,7 +594,9 @@ static esp_err_t root_handler(httpd_req_t *req) {
     if ((ret = httpd_resp_send_chunk(req, s_html_touch_beep_end,
                                      HTTPD_RESP_USE_STRLEN)) != ESP_OK)
       break;
+#endif
 
+#ifdef BOARD_HAS_SPEAKER
     // Send Startup Sound Checkbox (Conditional)
     if ((ret = httpd_resp_send_chunk(req, s_html_startup_sound_start,
                                      HTTPD_RESP_USE_STRLEN)) != ESP_OK)
@@ -875,7 +877,7 @@ static esp_err_t save_handler(httpd_req_t *req) {
     startup_sound = (strcmp(startup_sound_val, "1") == 0);
   }
 
-#if CONFIG_BOARD_TIDBYT_GEN2
+#ifdef BOARD_HAS_SPEAKER
   char volume_val[8] = {0};
   if (httpd_query_key_value(buf, "volume", volume_val, sizeof(volume_val)) ==
       ESP_OK) {

@@ -22,8 +22,8 @@
 #include "sdkconfig.h"
 #include "sntp.h"
 #include "syslog.h"
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
 #include "beep.h"
+#ifdef CONFIG_BOARD_TIDBYT_GEN2
 #include "touch_control.h"
 #endif
 #include "version.h"
@@ -414,7 +414,7 @@ static void websocket_event_handler(void* handler_args, esp_event_base_t base,
                 int volume_value = volume_item->valueint;
                 if (volume_value < 0) volume_value = 0;
                 if (volume_value > 100) volume_value = 100;
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
+#ifdef BOARD_HAS_SPEAKER
                 beep_set_volume((uint8_t)volume_value);
 #endif
                 if ((uint8_t)volume_value != nvs_get_volume()) {
@@ -481,7 +481,7 @@ static void websocket_event_handler(void* handler_args, esp_event_base_t base,
               // Check for "sound"
               if (has_sound) {
                 ESP_LOGI(TAG, "Sound command received via WS: %s", sound_item->valuestring);
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
+#ifdef BOARD_HAS_SPEAKER
                 uint8_t sound_vol = nvs_get_volume();
                 if (cJSON_IsNumber(volume_item)) {
                   int v = volume_item->valueint;
@@ -676,12 +676,21 @@ void app_main(void) {
   }
   esp_register_shutdown_handler(&display_shutdown);
 
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
+#ifdef BOARD_HAS_SPEAKER
   beep_init();
   beep_set_volume(nvs_get_volume());
+  ESP_LOGI(TAG, "Speaker: volume=%u%% startup_sound=%s",
+           (unsigned)nvs_get_volume(),
+           nvs_get_startup_sound() ? "on" : "off");
   if (nvs_get_startup_sound()) {
-    beep_play_startup();
+    if (nvs_get_volume() == 0) {
+      ESP_LOGW(TAG, "Speaker: startup jingle skipped (volume is 0)");
+    } else {
+      beep_play_startup();
+    }
   }
+#endif
+#ifdef CONFIG_BOARD_TIDBYT_GEN2
   // Initialize touch controls (GPIO33 on Tidbyt Gen2)
   if (!nvs_get_disable_touch()) {
     ESP_LOGI(TAG, "Initializing touch control...");
@@ -1021,7 +1030,7 @@ void app_main(void) {
       if (http_volume >= 0 && http_volume <= 100 && sound == NULL) {
         if ((uint8_t)http_volume != nvs_get_volume()) {
           ESP_LOGI(TAG, "Volume received via HTTP: %d%%", http_volume);
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
+#ifdef BOARD_HAS_SPEAKER
           beep_set_volume((uint8_t)http_volume);
 #endif
           nvs_set_volume((uint8_t)http_volume);
@@ -1095,7 +1104,7 @@ void app_main(void) {
 #endif
         ESP_LOGI(TAG, "Queuing new webp (%d bytes)", len);
 
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
+#ifdef BOARD_HAS_SPEAKER
         uint8_t sound_vol = (http_volume >= 0 && http_volume <= 100)
                                 ? (uint8_t)http_volume
                                 : nvs_get_volume();
