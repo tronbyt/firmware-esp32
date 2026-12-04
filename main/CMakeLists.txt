@@ -26,8 +26,12 @@ set(SRCS "main.c"
          "syslog.c"
          "sntp.c")
 
+if(CONFIG_BOARD_TIDBYT_GEN2 OR CONFIG_BOARD_NIBLET)
+    list(APPEND SRCS "beep.c")
+endif()
+
 if(CONFIG_BOARD_TIDBYT_GEN2)
-    list(APPEND SRCS "touch_control.c" "beep.c")
+    list(APPEND SRCS "touch_control.c")
 endif()
 
 if(CONFIG_ENABLE_WIREGUARD)

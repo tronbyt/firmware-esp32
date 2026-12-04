@@ -1,14 +1,18 @@
 /**
  * beep.c
  *
- * Touch feedback tone for Tidbyt Gen 2.
+ * Speaker tones for Tidbyt Gen 2 and Niblet.
  *
- * The speaker amplifier sits on I2S: BCLK=GPIO12, LRCLK=GPIO13, DOUT=GPIO14,
- * no MCLK and no enable pin (same pinout as the Tidbyt HDK). The HUB75 driver
- * owns I2S1, so audio uses I2S0.
+ * Gen 2 amplifier: BCLK=GPIO12, LRCLK=GPIO13, DOUT=GPIO14, MSB-justified,
+ * no MCLK and no enable pin (Tidbyt HDK). Niblet amplifier: BCLK=GPIO11,
+ * LRCLK=GPIO12, DIN=GPIO10, SD_MODE=GPIO9 (active-low shutdown), Philips
+ * I2S. Audio uses I2S0. On the ESP32 the
+ * HUB75 driver owns I2S1; on the ESP32-S3 the panel uses LCD_CAM instead.
  */
 
 #include "beep.h"
+
+#include "sdkconfig.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -16,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "driver/gpio.h"
 #include "driver/i2s_std.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -60,6 +65,25 @@ static i2s_chan_handle_t s_tx = NULL;
 static bool s_failed = false;
 static uint8_t s_volume = 100;
 
+#if CONFIG_BOARD_NIBLET
+// I2S amp SD_MODE/CTRL: low = shutdown, high = on (right channel).
+#define NIBLET_AMP_SD_GPIO 9
+
+static void niblet_amp_set_enabled(bool enable) {
+  gpio_config_t cfg = {
+      .pin_bit_mask = 1ULL << NIBLET_AMP_SD_GPIO,
+      .mode = GPIO_MODE_OUTPUT,
+      .pull_up_en = GPIO_PULLUP_DISABLE,
+      .pull_down_en = GPIO_PULLDOWN_DISABLE,
+      .intr_type = GPIO_INTR_DISABLE,
+  };
+  gpio_config(&cfg);
+  gpio_set_level((gpio_num_t)NIBLET_AMP_SD_GPIO, enable ? 1 : 0);
+  ESP_LOGI(TAG, "amplifier SD_MODE GPIO%d %s", NIBLET_AMP_SD_GPIO,
+           enable ? "on" : "off");
+}
+#endif
+
 static esp_err_t i2s_setup(void) {
   i2s_chan_config_t chan_cfg =
       I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
@@ -73,24 +97,44 @@ static esp_err_t i2s_setup(void) {
     return err;
   }
 
+#if CONFIG_BOARD_NIBLET
+  // Stock niblet firmware configures Philips stereo I2S on these pins.
+  const i2s_std_slot_config_t slot_cfg =
+      I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
+                                          I2S_SLOT_MODE_STEREO);
+  const i2s_std_gpio_config_t gpio_cfg = {
+      .mclk = I2S_GPIO_UNUSED,
+      .bclk = GPIO_NUM_11,
+      .ws = GPIO_NUM_12,
+      .dout = GPIO_NUM_10,
+      .din = I2S_GPIO_UNUSED,
+  };
+#else
+  const i2s_std_slot_config_t slot_cfg = I2S_STD_MSB_SLOT_DEFAULT_CONFIG(
+      I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+  const i2s_std_gpio_config_t gpio_cfg = {
+      .mclk = I2S_GPIO_UNUSED,
+      .bclk = GPIO_NUM_12,
+      .ws = GPIO_NUM_13,
+      .dout = GPIO_NUM_14,
+      .din = I2S_GPIO_UNUSED,
+  };
+#endif
   i2s_std_config_t std_cfg = {
       .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(BEEP_SAMPLE_RATE),
-      .slot_cfg = I2S_STD_MSB_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
-                                                  I2S_SLOT_MODE_STEREO),
-      .gpio_cfg =
-          {
-              .mclk = I2S_GPIO_UNUSED,
-              .bclk = GPIO_NUM_12,
-              .ws = GPIO_NUM_13,
-              .dout = GPIO_NUM_14,
-              .din = I2S_GPIO_UNUSED,
-          },
+      .slot_cfg = slot_cfg,
+      .gpio_cfg = gpio_cfg,
   };
   err = i2s_channel_init_std_mode(s_tx, &std_cfg);
   if (err != ESP_OK) {
+    ESP_LOGE(TAG, "I2S init failed: %s", esp_err_to_name(err));
     i2s_del_channel(s_tx);
     s_tx = NULL;
+    return err;
   }
+#if CONFIG_BOARD_NIBLET
+  ESP_LOGI(TAG, "I2S ready: 16 kHz Philips stereo DIN=10 BCLK=11 LRCLK=12");
+#endif
   return err;
 }
 
@@ -145,6 +189,8 @@ static void write_tone(uint16_t hz, int ms, uint8_t volume) {
     esp_err_t err = i2s_channel_write(s_tx, buf, chunk * 2 * sizeof(int16_t),
                                       &written, pdMS_TO_TICKS(500));
     if (err != ESP_OK || written == 0) {
+      ESP_LOGW(TAG, "I2S tone write failed: %s (wrote %u)",
+               esp_err_to_name(err), (unsigned)written);
       break;
     }
     int frames_written = (int)(written / (2 * sizeof(int16_t)));
@@ -221,6 +267,11 @@ static void beep_task(void* arg) {
     }
 
     if (s_tx == NULL && !s_failed && msg.volume > 0) {
+#if CONFIG_BOARD_NIBLET
+      niblet_amp_set_enabled(true);
+      // Let the amp leave shutdown before the first I2S frames (datasheet ~10 ms).
+      vTaskDelay(pdMS_TO_TICKS(15));
+#endif
       esp_err_t err = i2s_setup();
       if (err != ESP_OK) {
         ESP_LOGW(TAG, "I2S setup failed: %s (audio stays silent)",
@@ -252,6 +303,10 @@ void beep_init(void) {
   s_initializing = true;
   taskEXIT_CRITICAL(&s_beep_mux);
 
+#if CONFIG_BOARD_NIBLET
+  niblet_amp_set_enabled(true);
+#endif
+
   QueueHandle_t queue = xQueueCreate(4, sizeof(beep_msg_t));
   if (queue == NULL) {
     taskENTER_CRITICAL(&s_beep_mux);
@@ -276,6 +331,18 @@ void beep_init(void) {
   s_task = task;
   s_initializing = false;
   taskEXIT_CRITICAL(&s_beep_mux);
+
+#if CONFIG_BOARD_NIBLET
+  // Bring up I2S before the startup jingle is queued so failures show in boot log.
+  vTaskDelay(pdMS_TO_TICKS(15));
+  if (!s_failed && s_tx == NULL) {
+    esp_err_t err = i2s_setup();
+    if (err != ESP_OK) {
+      ESP_LOGE(TAG, "I2S setup at boot failed: %s", esp_err_to_name(err));
+      s_failed = true;
+    }
+  }
+#endif
 }
 
 void beep_set_volume(uint8_t volume) {
@@ -311,6 +378,10 @@ void beep_play_sequence_with_volume(const char* pattern, uint8_t volume) {
     return;
   }
   if (volume > 100) volume = 100;
+  if (volume == 0) {
+    ESP_LOGW(TAG, "tone sequence not queued (volume 0)");
+    return;
+  }
   if (s_queue == NULL) {
     beep_init();
     if (s_queue == NULL) {
@@ -329,7 +400,11 @@ void beep_play_sequence_with_volume(const char* pattern, uint8_t volume) {
       *last_comma = '\0';
     }
   }
-  xQueueSend(s_queue, &msg, 0);
+  if (xQueueSend(s_queue, &msg, 0) != pdPASS) {
+    ESP_LOGW(TAG, "tone sequence queue full; startup jingle dropped");
+  } else {
+    ESP_LOGI(TAG, "queued tone sequence (%u%% volume)", (unsigned)volume);
+  }
 }
 
 #define BEEP_STARTUP_JINGLE \

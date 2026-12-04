@@ -60,6 +60,7 @@ jobs:
           - matrixportal-s3-waveshare
           - waveshare-s3
           - waveshare-s3-wide
+          - niblet
 
     env:
       IDF_CCACHE_ENABLE: "1"
@@ -109,7 +110,7 @@ jobs:
           
           # Determine chip type based on target
           case "$target" in
-            *s3*|*S3*)
+            *s3*|*S3*|niblet)
               chip="esp32s3"
               ;;
             *)

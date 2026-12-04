@@ -217,6 +217,9 @@ menu "Application Configuration"
 
         config BOARD_WAVESHARE_S3_WIDE
             bool "Waveshare ESP32-S3-RGB-Matrix (128x64)"
+
+        config BOARD_NIBLET
+            bool "Niblet (ESP32-S3, 64x32)"
     endchoice
 
     config PANEL_HEIGHT_64

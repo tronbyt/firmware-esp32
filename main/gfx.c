@@ -10,9 +10,7 @@
 #include <webp/demux.h>
 
 #include "assets.h"
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
 #include "beep.h"
-#endif
 #include "display.h"
 #include "esp_timer.h"
 #include "nvs_settings.h"
@@ -36,7 +34,7 @@ struct gfx_state {
   esp_websocket_client_handle_t
       ws_handle;  // Websocket handle for sending notifications
   volatile bool paused;
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
+#ifdef BOARD_HAS_SPEAKER
   char *pending_sound;
   uint8_t pending_volume;
   int pending_sound_counter;  // image counter that owns pending_sound (0 = none)
@@ -267,7 +265,7 @@ int gfx_update_with_sound(void *webp, size_t len, int32_t dwell_secs,
              _state->counter);
     free(_state->buf);
     _state->buf = NULL;
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
+#ifdef BOARD_HAS_SPEAKER
     if (_state->pending_sound) {
       free(_state->pending_sound);
       _state->pending_sound = NULL;
@@ -283,7 +281,7 @@ int gfx_update_with_sound(void *webp, size_t len, int32_t dwell_secs,
   _state->counter++;
   int counter = _state->counter;
 
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
+#ifdef BOARD_HAS_SPEAKER
   if (_state->pending_sound) {
     free(_state->pending_sound);
     _state->pending_sound = NULL;
@@ -362,7 +360,7 @@ bool gfx_has_queued_image(void) {
   return has_queued;
 }
 
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
+#ifdef BOARD_HAS_SPEAKER
 bool gfx_set_pending_sound_if_queued(const char *sound, uint8_t volume) {
   if (!_state) return false;
 
@@ -494,7 +492,7 @@ void gfx_set_error_indicator(bool show) {
 }
 
 void gfx_shutdown(void) {
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
+#ifdef BOARD_HAS_SPEAKER
   if (_state && _state->pending_sound) {
     free(_state->pending_sound);
     _state->pending_sound = NULL;
@@ -542,7 +540,7 @@ static void gfx_loop(void *args) {
       counter = _state->counter;
       _state->loaded_counter = counter;  // Signal that we've loaded this image
       if (isAnimating == -1 && !_state->paused) isAnimating = 1;
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
+#ifdef BOARD_HAS_SPEAKER
       if (_state->pending_sound != NULL &&
           _state->pending_sound_counter == counter) {
         notification_sound = _state->pending_sound;
@@ -681,7 +679,7 @@ static int draw_webp(const uint8_t *buf, size_t len, int32_t dwell_secs,
       display_draw(pix, animation.canvas_width, animation.canvas_height, 4, 0,
                    1, 2);
       if (notification_sound != NULL) {
-#ifdef CONFIG_BOARD_TIDBYT_GEN2
+#ifdef BOARD_HAS_SPEAKER
         ESP_LOGI(TAG, "Playing deferred notification sound on display: %s",
                  notification_sound);
         beep_play_sequence_with_volume(notification_sound, notification_volume);
